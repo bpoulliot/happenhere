@@ -1,5 +1,22 @@
 name: Release
 
+# Roadmap 08 (decided by the owner 2026-12-06, option c): `main` accepts a pull request only,
+# so a release is a version-bump PR and the tag follows its merge. scripts/release.py holds
+# every decision (tests/test_release.py).
+#
+#   1. Run this workflow by hand with a bump type: it opens `release/vX.Y.Z` with VERSION
+#      bumped and a PR against main. Run it with dry_run to print the plan and change nothing.
+#   2. Merge that PR (CI is green on it like any other).
+#   3. The merge changes VERSION on main, which runs the `tag` job: it tags the merged commit
+#      vX.Y.Z and creates the GitHub release. CI runs on the tag and publishes the versioned
+#      image. A tag that exists, or a VERSION below the latest tag, tags nothing.
+#
+# TOKEN: the PR and the tag must be pushed by a user whose events start CI (the job's own
+# GITHUB_TOKEN's do not). That is the repo Actions secret PIN_BUMP_TOKEN, the same fine-grained
+# PAT bump-pins.yml uses (Contents, Pull requests and Workflows read/write). Without it a real
+# run falls back to GITHUB_TOKEN: the PR opens (if the repository allows Actions to) but CI does
+# not start on it, and the tag does not publish an image. A dry run needs neither.
+
 on:
   workflow_dispatch:
     inputs:
@@ -12,53 +29,59 @@ on:
           - patch
           - minor
           - major
+      dry_run:
+        description: "Print the plan and the diff; no branch, commit, push, PR, tag or release"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  release:
-    name: Bump version and release
+  open-pr:
+    name: Open the version-bump PR
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     permissions:
       contents: write
-
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GH_PAT }}
+          token: ${{ secrets.PIN_BUMP_TOKEN || github.token }}
 
-      - name: Bump VERSION file
-        id: bump
-        run: |
-          OLD=$(cat VERSION | tr -d '[:space:]')
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$OLD"
-          case "${{ inputs.bump }}" in
-            major) NEW="$((MAJOR + 1)).0.0" ;;
-            minor) NEW="${MAJOR}.$((MINOR + 1)).0" ;;
-            patch) NEW="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
-          esac
-          echo "$NEW" > VERSION
-          echo "version=$NEW" >> "$GITHUB_OUTPUT"
-
-      - name: Abort if tag already exists
-        run: |
-          if git ls-remote --tags origin "refs/tags/v${{ steps.bump.outputs.version }}" | grep -q .; then
-            echo "Tag v${{ steps.bump.outputs.version }} already exists — aborting."
-            exit 1
-          fi
-
-      - name: Commit, tag, and push
+      - name: Open the PR (or print the plan)
+        env:
+          GH_TOKEN: ${{ secrets.PIN_BUMP_TOKEN || github.token }}
+          BUMP: ${{ inputs.bump }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add VERSION
-          git commit -m "chore: release v${{ steps.bump.outputs.version }}"
-          git tag "v${{ steps.bump.outputs.version }}"
-          git push origin main
-          git push origin "v${{ steps.bump.outputs.version }}"
+          python3 scripts/release.py open --bump "$BUMP" $DRY_RUN
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+  tag:
+    name: Tag the merged version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          tag_name: "v${{ steps.bump.outputs.version }}"
-          name: "v${{ steps.bump.outputs.version }}"
-          generate_release_notes: true
-          token: ${{ secrets.GH_PAT }}
+          token: ${{ secrets.PIN_BUMP_TOKEN || github.token }}
+
+      - name: Tag and create the release
+        env:
+          GH_TOKEN: ${{ secrets.PIN_BUMP_TOKEN || github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          python3 scripts/release.py tag

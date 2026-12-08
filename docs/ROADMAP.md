@@ -38,15 +38,15 @@ item that is not READY.
 | 05 | 1 | Idempotent source import/export from a YAML file | **DONE** |
 | 06 | 2 | Per-source canary: a source that returns zero events or keeps failing raises one alert | **DONE** |
 | 07 | 0 | Deprecations that will break: `datetime.utcnow()`, `ORJSONResponse`, authlib/Starlette on `httpx` | **DONE** |
-| 08 | 2 | Release workflow without a personal access token, compatible with a PR-only `main` | **NEEDS DECISION** |
+| 08 | 2 | Release workflow without a personal access token, compatible with a PR-only `main` | **DONE** (token step open; no release cut yet) |
 | 09 | 0 | Dependency bumps, low risk: CI actions and patch-level libraries (Dependabot) | **DONE** |
 | 10 | 0 | Web-framework bump: FastAPI and uvicorn (Starlette moves with them) | **DONE** |
-| 11 | 3 | Facebook and Instagram as event sources; reading event flyers with a vision model | **NEEDS DECISION** |
+| 11 | 3 | Facebook and Instagram as event sources; reading event flyers with a vision model | **DONE** (won't-do) |
 | 12 | 1 | Ticketing platforms as source options: Ticketmaster-by-venue type, wider JSON-LD, platform recognition | DONE |
 | 13 | 1 | Local scraper plugins: extra source types loaded from a directory outside the repo | **DONE** |
 | 14 | 1 | Configurable notification digest that never repeats an unchanged list | **DONE** |
 | 15 | 0 | A re-scraped event keeps its first start time: a changed time never reaches the feed or the digest | **DONE** |
-| 16 | 1 | Eventbrite: the regional scraper is against the site's terms; an API token or the partner program instead | **NEEDS DECISION** |
+| 16 | 1 | Eventbrite: the regional scraper is against the site's terms; an API token or the partner program instead | **NEEDS MEASUREMENT** (type disabled; waits on a token) |
 | 17 | 0 | Hard-coded deployment timezone: parsed times and the ICS feed ignore the configured timezone | **DONE** |
 | 18 | 0 | Two same-title shows on one day in one batch abort the whole scrape run (UNIQUE, no rollback) | **DONE** |
 | 19 | 0 | Every `ical` and `spothopper` source fails: the generic scrapers have no `SOURCE_NAME` | **DONE** |
@@ -57,7 +57,7 @@ item that is not READY.
 | 24 | 1 | Import: a disabled entry whose URL fails the network guard is stored disabled, not a refused file | **DONE** |
 | 25 | 0 | A same-title show first seen in a later run gets its own row; rows a source stops listing retire | **DONE** |
 | 26 | 0 | Scrapers that can return a truncated list retire events that are still on (item 25) | **DONE** |
-| 27 | 1 | A second show of a day (stored under `timed_hash`) whose time moves gets a new row and UID (item 15) | **NEEDS DECISION** |
+| 27 | 1 | A second show of a day (stored under `timed_hash`) whose time moves gets a new row and UID (item 15) | **DONE** (accepted limitation) |
 | 28 | 0 | One show listed twice in one batch under two ids (same title, venue and exact start) is one event | **DONE** |
 | 29 | 0 | No deployment location in the repository: example values, a default Meetup location, test addresses | **DONE** |
 | 30 | 1 | Search locations: one or more ZIP / city / lat-long areas with a radius, resolved offline; location-aware types fan out per area | **DONE** |
@@ -316,13 +316,52 @@ After: `pytest -q tests/` prints **255 passed, no warnings** (250 + 5 new in `te
   Authlib drops the `httpx` fallback (the first `import` error will say so) or when a dependency decision on
   `httpx2` is made; then delete both `ignore` lines and `tests/conftest.py`.
 
-### 08 — Release workflow — NEEDS DECISION
+### 08 — Release workflow — DONE
 
 `release.yml` bumps `VERSION`, pushes a commit and a tag straight to `main` with a personal access
 token, which a PR-only `main` refuses. **Question for the owner:** (a) drop releases (deploy from
 `main` SHAs), (b) release from a tag pushed by hand, the workflow only building and publishing, or
 (c) the workflow opens a version-bump PR and tags after it merges.
 
+**Decided (owner, 2026-12-06, interactive): (c)** — the release workflow opens a version-bump PR and
+tags after it merges.
+
+**Built.**
+* `scripts/release.py` holds every decision; `.github/workflows/release.yml` only calls it:
+  * `release.py open --bump patch|minor|major [--dry-run]` reads `VERSION`, plans the next version,
+    and (a real run, from `main` only) commits it on `release/vX.Y.Z`, pushes that branch and opens a
+    PR against `main`. It refuses a tag that exists, a version not above the latest `vX.Y.Z` tag, a
+    branch that exists, a malformed `VERSION` and a real run from any ref but `main`. A dry run prints
+    the plan and the diff and changes nothing.
+  * `release.py tag` runs when `VERSION` changes on `main` (the merged release PR; the workflow's
+    `push` trigger is `branches: [main]`, `paths: [VERSION]`). It tags the pushed commit `vX.Y.Z` and
+    creates the GitHub release with generated notes. A tag that exists, or a `VERSION` below the
+    latest tag, tags nothing, so a re-run is a no-op.
+  * Nothing pushes to `main`: the workflow never commits, and the only pushes are the release branch
+    and the tag.
+* `ci.yml` now also runs on a pushed `v*` tag. Its publish job already tested for `refs/tags/v`, and
+  the `type=semver` image tags need it, but no tag trigger existed, so a release tag never published
+  a versioned image.
+* The workflow's actions are pinned by commit, as item 37 requires (`tests/test_ci_pins.py`);
+  `softprops/action-gh-release` is replaced by `gh release create`, one pin fewer.
+
+**Token (operator step, shared with item 37).** The PR and the tag must be pushed by a user whose
+events start CI; the job's own `GITHUB_TOKEN`'s do not. Both halves use the repository Actions secret
+`PIN_BUMP_TOKEN` (the fine-grained PAT item 37 needs: Contents, Pull requests and Workflows
+read/write), falling back to `GITHUB_TOKEN`: the PR opens (if the repository lets Actions open PRs)
+but no check starts on it, and the tag publishes no image. The old `GH_PAT` secret is no longer
+read. At the time of this change the repository holds no Actions secret at all.
+
+**Tests** (`tests/test_release.py`, 23): the version arithmetic, each refusal, the tag rule, the
+off-`main` refusal, and that `release.yml` has no `git push ... main` and no `git commit`, triggers on
+`VERSION` on `main` and has `dry_run`. They failed on `origin/main` (no `scripts/release.py`).
+
+**Proof.** `release.py open --bump minor --dry-run` and `release.py tag --dry-run` ran from the
+branch, then `release.yml` was dispatched on the branch with `bump=minor, dry_run=true` (Actions run
+47967412392: green, printed `release plan: 0.1.0 -> 0.2.0 (minor), branch release/v0.2.0, tag v0.2.0` and the
+`VERSION` diff; the tag job was skipped). **No release was
+cut**: the repository has no tag yet and no token secret, so the first real release is the operator's
+call: run **Release** with a bump type from `main` once `PIN_BUMP_TOKEN` exists.
 ### 09 — Dependency bumps, low risk — DONE
 
 The open Dependabot PRs that touch CI actions or patch-level libraries (not FastAPI, Starlette or
@@ -424,7 +463,7 @@ password, anonymous data volume, no published port, `--memory 1g`), driven from 
 
 Local: ruff, black, bandit, pip-audit (no known vulnerabilities), gitleaks clean.
 
-### 11 — Facebook and Instagram; flyers through a vision model — NEEDS DECISION
+### 11 — Facebook and Instagram; flyers through a vision model — DONE (won't-do)
 
 Many small venues announce shows only on Facebook or Instagram. Before any code, a session
 establishes, with dated evidence and the fewest possible requests:
@@ -475,6 +514,11 @@ endpoint and model from config and never assumes one host.
 
    (b) is worth building only if the admin will actually paste flyers. It adds no unattended source.
 
+**Decided (owner, 2026-12-06, interactive): Facebook and Instagram are won't-do; close.** Option (a):
+both are recorded as automated sources **won't-do** on the evidence above (no sanctioned path), and the
+human-confirmed flyer import (b) is **not built**. Nothing in the code reads either site. Closed with no
+code change. Reopen only as a new item, with a sanctioned path to cite.
+
 ### 12 — Ticketing platforms as built-in source options — DONE
 
 Make the common ticketing platforms first-class source types, offered in the admin "add source"
@@ -491,7 +535,7 @@ added for comparison). Only **Ticketmaster** has a sanctioned path that a self-h
 use, through Discovery's `venueId`. **DICE, Bandsintown, See Tickets, Etix and AXS** have no open
 path: their APIs are partner-only or artist-only, or their terms forbid automated reading, and
 every one except DICE refuses a plain HTTP client (403 or a WAF challenge). Each is recorded, and
-none gets a type. **Eventbrite** is a decision, item 16. The measurement also found two gaps in the
+none gets a type. **Eventbrite** went to item 16 (its type is kept, disabled). The measurement also found two gaps in the
 generic JSON-LD reader, which this item fixes:
 * G1: Event subtypes such as `EducationEvent` are dropped.
 * G2: events nested in `Place.event` are dropped. A DICE venue page lists 30 events that way and
@@ -721,7 +765,7 @@ start; a `url` event whose URL changed is a new row.
 
 **Not covered, filed as item 27:** a second show stored under `timed_hash` whose time moves.
 
-### 16 — Eventbrite: the regional scraper against the terms; a sanctioned path — NEEDS DECISION
+### 16 — Eventbrite: the regional scraper against the terms; a sanctioned path — NEEDS MEASUREMENT
 
 **Found by item 12.** Eventbrite's Terms of Service 13.1 (updated 2025-08-20) say: *"you agree not to
 scrape, crawl, or employ any automated means to extract data from the Sites"*. The built-in
@@ -742,6 +786,45 @@ scrape, crawl, or employ any automated means to extract data from the Sites"*. T
    `eventbrite_venue` type follows the `ticketmaster_venue` pattern in item 12.
 3. Apply to the partner program, or not?
 
+**Decided (owner, 2026-12-06, interactive):**
+1. **Keep the `eventbrite` type, disabled, with a warning** (not removed).
+2. **The owner will create a private token**, so a session can measure what it reads. That is an
+   operator step; no session creates it.
+3. The partner program: not decided here, and not needed until the measurement says the API cannot
+   serve a per-venue reader.
+
+**Built (the disabled state).**
+* `EventbriteScraper.ENABLED = False` (`DISABLED_REASON` is the warning text) and
+  `registry.disabled_reason(type)`, one rule for every type that sets it.
+* The admin refuses to **enable** such a type: the toggle, the create and edit forms and an import
+  entry with `enabled: true` (or no `enabled`, which means true) all answer with the warning
+  (400, or a refused file). A disabled entry is stored as before, with no stored error, so the seeded
+  `eventbrite` row and a round-trip export/import stay a no-op. Turning an already-enabled source off
+  always works.
+* The source form marks the type "(disabled)", clears and locks "Enabled" for it and shows the
+  warning under the box.
+* `scrape()` raises `ValueError(DISABLED)` before any browser starts, so a source a deployment
+  enabled before this rule fails with that text as its `last_error` and retires nothing.
+* The parsing code stays (item 26's tests read it through `_scrape_impl`) behind the flag, for a
+  sanctioned path to replace it. `tests/test_eventbrite_disabled.py` (9) failed on `origin/main`.
+
+**Measurement, ready to run once the token file exists.** `scripts/measure_eventbrite_api.py` asks
+whether `GET /v3/venues/{id}/events/` and `GET /v3/organizations/{id}/events/` return events the token's
+own account does not own. It makes at most 10 requests, one at a time (`users/me/`, the organizations the
+account owns, then one events call per id given), stops on a 429, never prints or stores the token, and
+writes a counts-only report outside the repository (it refuses an `--out` inside it). It runs its own
+self-test first (every verdict reachable, all different, a 429 stops it, no ids refused) and refuses to
+report if that fails; `tests/test_measure_eventbrite.py` (11) covers it.
+
+    python3 scripts/measure_eventbrite_api.py --token-file <token file> --out <run dir outside the repo> \
+        --venue-id <id> [--venue-id <id> ...] [--organization-id <id> ...]
+
+Pick venue ids whose organizers are not the token's own account. **Verdict** `reads_foreign` (an
+`eventbrite_venue` type follows the `ticketmaster_venue` pattern, item 12), `owned_only` or `denied`
+(only the partner program remains), or `inconclusive` (more ids). **Operator step:** create the private
+token and put it where the deployment's notes name (the token's path is deployment information and is
+not recorded in this repository); then a session runs the script and writes the counts into
+`docs/measurements/16-eventbrite-api.md`. Not measured yet.
 ### 17 — The hard-coded deployment timezone — DONE
 
 **Found by item 12, not fixed there.** Four places convert or emit times in a fixed zone instead of
@@ -1296,7 +1379,7 @@ returned row is un-retired with its UID.
 A deployment's own before/after count per source type is the deployment's record, not this
 file's (the tail's "Run output" rule).
 
-### 27 — A second show whose time moves gets a new row and UID — NEEDS DECISION
+### 27 — A second show whose time moves gets a new row and UID — DONE (accepted limitation)
 
 **Found by item 15, left there.** Item 15 updates a moved event in place only on a dedup-hash
 match (title + date + venue). A second show of one title on one day is stored under `timed_hash`
@@ -1310,6 +1393,11 @@ new event, which item 15 forbids for the first show.
 same-day, same-venue row whose `slot` key the batch did not return, and move it (more matching
 rules, one more query per such event); (b) accept it: a second show whose time moves is rare.
 *Recommended: (b) until a deployment shows it; (a) if it does.*
+
+**Decided (owner, 2026-12-06, interactive): (b), accept it.** The duplicate on a moved time of a second
+show stays a **known limitation** until a deployment shows it; no code changes. If one does, reopen as
+a new item with option (a) as its spec: on a `DIFFERENT` match, look for a same-source, same-title,
+same-day, same-venue row whose `slot` key the batch did not return, and move it.
 
 ### 28 — One show listed twice in one batch under two ids is one event — DONE
 

@@ -26,6 +26,9 @@ aggregates events from those sources.
   (CI and the Dockerfile run `uv sync --frozen`), actions are commits, images are digests, uv, gitleaks
   and Trivy are releases checked by sha256. `bump-pins.yml` opens a dated "bump pins" PR monthly. To
   change a dependency by hand, edit `pyproject.toml` and run `uv lock`; never `pip install` in CI.
+- **A release** is the **Release** workflow (`release.yml`, by hand): it opens a version-bump PR
+  (`release/vX.Y.Z`); merging it tags the commit and creates the GitHub release (item 08). Use `dry_run`
+  first. It needs the `PIN_BUMP_TOKEN` secret, the same as `bump-pins.yml`.
 - Before every commit: `ruff check app/`, `black --check app/`, `bandit -r app/ -ll -x app/web/static`,
   `pytest tests/`, `gitleaks protect --staged`.
 

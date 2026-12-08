@@ -73,6 +73,18 @@ def has_type(source_type: str) -> bool:
     return source_type in _TYPE_MAP
 
 
+def disabled_reason(source_type: str) -> str | None:
+    """Fixed text when a type is switched off (its class sets ``ENABLED = False``), else None.
+
+    A disabled type stays registered (its sources stay listed and editable) but cannot be
+    enabled through the admin or an import, and its scraper refuses to run (roadmap 16).
+    """
+    cls = _TYPE_MAP.get(source_type)
+    if cls is None or getattr(cls, "ENABLED", True):
+        return None
+    return getattr(cls, "DISABLED_REASON", "this scraper type is disabled")
+
+
 def is_location_aware(source_type: str) -> bool:
     """Whether a type searches an area and so runs once per search location (item 30)."""
     cls = _TYPE_MAP.get(source_type)
