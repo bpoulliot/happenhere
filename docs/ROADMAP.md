@@ -25,7 +25,7 @@ item that is not READY.
   their heavy steps; the secret scan, the roadmap number check and the tests that read Markdown
   still run (item 35).
 
-**Next free item number: 36.** Always re-read it here before filing.
+**Next free item number: 37.** Always re-read it here before filing.
 
 ## Items
 
@@ -62,10 +62,11 @@ item that is not READY.
 | 29 | 0 | No deployment location in the repository: example values, a default Meetup location, test addresses | **DONE** |
 | 30 | 1 | Search locations: one or more ZIP / city / lat-long areas with a radius, resolved offline; location-aware types fan out per area | **DONE** |
 | 31 | 1 | Area feeds: each search location is an area; `/feed/area/<label>.ics` and an area filter on the events page | **DONE** |
-| 32 | 0 | One show listed in one batch under two venue NAMES of one venue (same title, exact start, same street address) is one event | **READY** |
+| 32 | 0 | One show listed in one batch under two venue NAMES of one venue (same title, exact start, same street address) is one event | **DONE** |
 | 33 | 1 | Date-range filter on the events page and `/api/events` (`?from=` / `?to=`, whole local days) | **DONE** |
 | 34 | 0 | A re-scraped event's categories never reached its stored row: a row kept its first scrape's categories | **DONE** |
 | 35 | 2 | Docs-only PRs skip CI's heavy steps (every required check still reports); a duplicate-roadmap-number check | **DONE** |
+| 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, and a test sorts day-of-month strings | **DONE** |
 
 ### 01 — Green CI and safety fixes — DONE
 
@@ -1532,7 +1533,7 @@ pass. The existing feeds are byte-identical before and after areas are added to 
 * **A location-aware source's `area:` is only a fallback**: its events carry the locations they were
   found for, and a search that found nothing links nothing.
 
-### 32 — One show under two venue names of one venue is one event — READY
+### 32 — One show under two venue names of one venue is one event — DONE
 
 **Found 2026-11-10** by a deployment (counts only here; the measurement stays with it). A regional
 `ticketmaster` batch returned 2 shows twice each: the same title at the **exact same start**, under
@@ -1559,6 +1560,38 @@ current rules (items 18, 28). Across runs: the second row retires on the next su
 **Tests first:** two venue names + same address + same start = 1 row; same address + another start =
 2 (item 18); same title + start at two different addresses = 2; an empty address never merges; a
 second run of the batch adds nothing and retires nothing.
+
+**Built:** `EventData` gains `venue_street` and `venue_postal` (`venue_addr` stays the display
+string, "street, city, state"; it has no postal code). The Ticketmaster parser fills them from the
+venue's `address.line1` and `postalCode`; every other type leaves them empty. `app/dedup.py`:
+`normalise_street` (case, punctuation, spacing, `St`/`Street`, `W`/`West` and the other common
+abbreviations), `normalise_postal` (a ZIP+4 is cut to its ZIP) and `address_key` (street + postal,
+`""` when either is missing, so an empty address never matches). `upsert_events` keeps, per batch,
+the row of each (title, exact start, address): a later event with the same triple refreshes that
+row and keeps its venue name, whatever its venue name or id. Different start, title, street or postal
+code is another event (items 18, 28 unchanged). The rule is within one batch only; the stored
+row has no address, so across runs the old row retires as in item 28.
+
+**Order:** a later run may list the two venue records the other way round, and the stored row is
+the first run's. `_processing_order` resolves the events of a same-(title, start, address) group
+whose identity key already has a stored row first, so that run adds nothing either
+(`test_a_second_run_in_the_other_order_adds_nothing`: red without it).
+
+**Failing first** (`tests/test_same_address_one_event.py`, with the fields and helpers present but
+not the rule): 2 failed (two names merged into one row; the second run of the batch), 13 passed
+(the guards: another start, another address, another ZIP, another title, an empty street or ZIP
+never merges, the second id alone retires the first, the normaliser, the parser). The
+other-order test was added afterwards: 1 failed, then green with `_processing_order`. Suite: 643
+passed.
+
+**Measured** (read-only, a copy of a deployment's database; counts only): of its current upcoming
+rows, 13 groups have the same normalised title, exact start and street address line (and the
+same city and state, the stored stand-in for the postal code, which the table does not keep) under
+more than one venue name; in every one, two or more rows came from ONE source (7 the regional
+`ticketmaster` source, 6 per-venue Ticketmaster plugin sources). So 13 shown rows are the case
+this rule removes. They are rows already stored: the rule changes what the next scrape writes, it
+does not merge stored rows, so the 13 clear only as those shows' rows retire and are not
+re-created; nothing was written to the deployment.
 
 ### 33 — Date-range filter on the events listing — DONE
 
@@ -1712,3 +1745,23 @@ docs-only PR, which proves the docs lane).
   and the `push` run of its branch on the same SHA (42874680107) took **179 s** more in parallel
   (CodeQL 175 s). That is about 556 job-seconds, against 32 now. One run of each, so these are
   anecdotes of the size of the saving, not a distribution.
+
+### 36 — CI red on every PR — DONE
+
+**Found 2026-12-07** while building item 32: `main`'s scheduled run of that day failed in Tests
+before collecting anything, and a fresh install fails the same way.
+
+* **`opentelemetry-api` 1.46:** FastAPI 0.162 requires `opentelemetry-api>=1.44.0`, unpinned, so a
+  fresh install gets 1.46.1, whose `opentelemetry._logs` warns `DeprecationWarning` on import.
+  pytest imports `fastapi.exceptions` while it parses `filterwarnings` (item 07's
+  `error::fastapi.exceptions.FastAPIDeprecationWarning`), after `error::DeprecationWarning` is in
+  force, so the run died with "ERROR: while parsing the following warning configuration". Fix
+  (`pyproject.toml`): a message-scoped `ignore` first in the list, and the two class entries
+  before `error::DeprecationWarning`, so the broad error is not yet in force while fastapi is
+  imported. No dependency is pinned or added; remove the ignore when FastAPI stops importing the
+  module.
+* **`tests/test_truncation_cut.py`** sorted `"%d %H:%M"` strings, which orders a show on the 2nd
+  after one on the 27th: it fails whenever the run's +26 days crosses a month end (it did, on
+  2026-12-07). It sorts the datetimes now.
+
+Both reproduce on `main` as it was (same install, no item 32 change).

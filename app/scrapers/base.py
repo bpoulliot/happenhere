@@ -26,6 +26,11 @@ class EventData:
     venue_name: str
     end_dt: datetime | None = None
     venue_addr: str | None = None
+    # Item 32: the venue's street address line and postal code on their own (``venue_addr`` is the
+    # display string). Two venue names with the same street and postal code are one building; an
+    # empty one never matches. Only a source that has them fills them.
+    venue_street: str | None = None
+    venue_postal: str | None = None
     description: str | None = None
     url: str | None = None
     image_url: str | None = None

@@ -22,6 +22,36 @@ def _norm(s: str | None) -> str:
     return re.sub(r"\s+", " ", (s or "").lower().strip())
 
 
+_STREET_WORDS = {
+    "st": "street", "ave": "avenue", "av": "avenue", "blvd": "boulevard", "rd": "road",
+    "dr": "drive", "ln": "lane", "ct": "court", "pl": "place", "hwy": "highway",
+    "pkwy": "parkway", "sq": "square", "ter": "terrace", "cir": "circle", "trl": "trail",
+    "w": "west", "e": "east", "n": "north", "s": "south",
+    "nw": "northwest", "ne": "northeast", "sw": "southwest", "se": "southeast",
+}  # fmt: skip
+
+
+def normalise_street(street: str | None) -> str:
+    """A street address line for comparison (item 32): lower case, punctuation and extra
+    spaces gone, the common abbreviations spelled out ("12 W. Example St" = "12 west example
+    street"). Empty when there is no street."""
+    words = re.sub(r"[^a-z0-9]+", " ", (street or "").lower()).split()
+    return " ".join(_STREET_WORDS.get(w, w) for w in words)
+
+
+def normalise_postal(postal: str | None) -> str:
+    """A postal code for comparison (item 32): spaces and case dropped, a ZIP+4 cut to its ZIP."""
+    code = re.sub(r"[^a-z0-9]", "", (postal or "").lower())
+    return code[:5] if len(code) == 9 and code.isdigit() else code
+
+
+def address_key(ev: EventData) -> str:
+    """The building a venue record names (item 32): normalised street + postal code, or "" when
+    either is missing (an empty address never matches)."""
+    street, postal = normalise_street(ev.venue_street), normalise_postal(ev.venue_postal)
+    return f"{street}|{postal}" if street and postal else ""
+
+
 def _norm_url(url: str | None) -> str:
     url = urldefrag((url or "").strip())[0]
     return url.rstrip("/") if url.lower().startswith(("http://", "https://")) else ""
@@ -130,8 +160,9 @@ def upsert_events(
     item 18) are one event when their identity keys agree or are absent, and two when the keys
     differ: the second is stored under ``timed_hash`` (the hash plus the start time). Two with
     the same exact start are one event whatever their keys (item 28: a ticketing platform lists
-    one show under two ids). The batch
-    is tracked here because the session does not autoflush, so a query cannot see it.
+    one show under two ids), and so are two with the same title and exact start whose venues have
+    the same street address line and postal code, whatever the venue name (item 32: two venue
+    records of one building). The batch is tracked here because the session does not autoflush, so a query cannot see it.
 
     A dedup-hash match with a stored row that ``hash_match`` says is another event is stored
     under ``timed_hash`` too (item 25: the late show first seen in a later run); one it says is
@@ -146,18 +177,22 @@ def upsert_events(
     taken_hashes: set[str] = set()  # this batch's, which a query before commit cannot see
     batch: dict[str, tuple[Event, str | None]] = {}  # dedup hash -> (row, its key) this batch
     batch_start: dict[str, datetime] = {}  # dedup hash -> the start its first event gave (item 28)
+    batch_building: dict[tuple[str, datetime, str], Event] = {}  # title, start, address -> row (32)
 
-    per_event: list[Event] = []  # the row each event resolved to, in order (``rows``)
+    per_event: dict[int, Event] = {}  # the row each event resolved to, by index (``rows``)
     new_count = 0
     updated_count = 0
-    for ev, key in zip(events, keys, strict=True):
+    for i in _processing_order(session, events, keys):
+        ev, key = events[i], keys[i]
         key = None if key in shared else key
         h = ev.dedup_hash
         row = None
+        addr = address_key(ev)
+        building = (_norm(ev.title), ev.start_dt, addr) if addr else None
         if key:
             row = session.query(Event).filter_by(identity_key=key).first()
         if row is not None:
-            per_event.append(row)
+            per_event[i] = row
             _refresh(row, ev, source_id)
             # The source says this is the same event, so its time and venue are current too.
             row.start_dt = ev.start_dt
@@ -169,7 +204,18 @@ def upsert_events(
             taken_hashes.add(row.dedup_hash)
             batch[row.dedup_hash] = (row, key)
             batch_start.setdefault(row.dedup_hash, ev.start_dt)
+            if building:
+                batch_building.setdefault(building, row)
             resolved.append(row)
+            updated_count += 1
+            continue
+
+        if building and building in batch_building:
+            # Item 32: the same show, start and street address under another venue name of the
+            # one building: it refreshes the first row, which keeps the first venue name.
+            first = batch_building[building]
+            _refresh(first, ev, source_id)
+            per_event[i] = first
             updated_count += 1
             continue
 
@@ -179,13 +225,13 @@ def upsert_events(
                 _refresh(
                     first, ev, source_id
                 )  # the same event listed twice (item 28: under two ids)
-                per_event.append(first)
+                per_event[i] = first
                 updated_count += 1
                 continue
             h = timed_hash(ev)  # a different event with the same title, day and venue
             if h in batch:
                 _refresh(batch[h][0], ev, source_id)
-                per_event.append(batch[h][0])
+                per_event[i] = batch[h][0]
                 updated_count += 1
                 continue
 
@@ -195,7 +241,7 @@ def upsert_events(
             h = timed_hash(ev)  # stored in an earlier run: the same rule as within a batch
             if h in batch:
                 _refresh(batch[h][0], ev, source_id)
-                per_event.append(batch[h][0])
+                per_event[i] = batch[h][0]
                 updated_count += 1
                 continue
             row = session.query(Event).filter_by(dedup_hash=h).first()
@@ -234,14 +280,38 @@ def upsert_events(
         taken_hashes.add(h)
         batch[h] = (row, key)
         batch_start.setdefault(h, ev.start_dt)
+        if building:
+            batch_building.setdefault(building, row)
         resolved.append(row)
-        per_event.append(row)
+        per_event[i] = row
     session.commit()
     if returned is not None:
         returned.update(row.id for row in resolved)
     if rows is not None:
-        rows.extend(per_event)
+        rows.extend(per_event[i] for i in range(len(events)))
     return new_count, updated_count
+
+
+def _processing_order(session: Session, events: list[EventData], keys: list[str]) -> list[int]:
+    """The order a batch is resolved in: ``events``' own, except that (item 32) the events of a
+    building group (one title, start and street address under more than one id) whose identity
+    key already has a stored row come first. The stored row is the group's first, so a later run
+    that lists the venue records in another order still merges into it and adds nothing."""
+    groups: dict[tuple[str, datetime, str], list[int]] = {}
+    for i, ev in enumerate(events):
+        if addr := address_key(ev):
+            groups.setdefault((_norm(ev.title), ev.start_dt, addr), []).append(i)
+    grouped = [i for members in groups.values() if len(members) > 1 for i in members]
+    if not grouped:
+        return list(range(len(events)))
+    stored = {
+        k
+        for (k,) in session.query(Event.identity_key).filter(
+            Event.identity_key.in_([keys[i] for i in grouped])
+        )
+    }
+    first = {i for i in grouped if keys[i] in stored}
+    return sorted(range(len(events)), key=lambda i: (i not in first, i))
 
 
 def retire_unreturned(
