@@ -34,7 +34,7 @@
         <label>Scraper Type *</label>
         <select name="scraper_type" id="scraper-type">
           {% for key, label in scraper_types %}
-          <option value="{{ key }}" {% if source and source.type == key %}selected{% elif not source and key == 'jsonld' %}selected{% endif %}>{{ label }}</option>
+          <option value="{{ key }}" {% if source and source.type == key %}selected{% elif not source and key == 'jsonld' %}selected{% endif %}>{{ label }}{{ ' (disabled)' if key in disabled_types }}</option>
           {% endfor %}
         </select>
       </div>
@@ -88,9 +88,10 @@
       </div>
       <div class="form-group">
         <label class="checkbox-label">
-          <input type="checkbox" name="enabled" value="on" {{ 'checked' if not source or source.enabled }}>
+          <input type="checkbox" name="enabled" id="enabled-box" value="on" {{ 'checked' if not source or source.enabled }}>
           Enabled
         </label>
+        <small id="type-warning" style="display:none;color:#b45309;font-weight:600"></small>
       </div>
     </div>
     <div style="margin-top:1.25rem;display:flex;gap:.75rem">
@@ -109,12 +110,13 @@ const typeHints = {
   playwright_jsonld: "URL of a JS-heavy events page that publishes JSON-LD after rendering",
   ticketmaster: "https://app.ticketmaster.com/discovery/v2/events, with no area in it: the areas are the search locations below. Needs TICKETMASTER_API_KEY.",
   ticketmaster_venue: "A Discovery URL (https://app.ticketmaster.com/discovery/v2/events?venueId=<id>[,<id>]) or a ticketmaster.com /venue/<number> page, looked up once on save. Needs TICKETMASTER_API_KEY.",
-  eventbrite: "No URL needed — searches each search location's city",
+  eventbrite: "Disabled: Eventbrite's terms of service forbid scraping, and this type scrapes it. No URL needed.",
   meetup: "No URL needed — searches each search location's city",
   fathom: "No URL needed — scrapes fathomentertainment.com/releases/",
 };
 const noUrlTypes = new Set(["eventbrite","meetup","fathom"]);
 const locationTypes = new Set({{ location_aware_types | tojson }});
+const disabledTypes = {{ disabled_types | tojson }};
 
 function updateTypeHint() {
   const t = document.getElementById('scraper-type').value;
@@ -123,6 +125,14 @@ function updateTypeHint() {
   const urlGroup = document.getElementById('url-group');
   urlGroup.style.opacity = noUrlTypes.has(t) ? '0.4' : '1';
   urlGroup.querySelector('input').disabled = noUrlTypes.has(t);
+  // a switched-off type (roadmap 16) cannot be enabled: the box is cleared and locked, the reason shown
+  const box = document.getElementById('enabled-box');
+  const warn = document.getElementById('type-warning');
+  const off = Object.prototype.hasOwnProperty.call(disabledTypes, t);
+  if (off) box.checked = false;
+  box.disabled = off;
+  warn.textContent = off ? disabledTypes[t] : '';
+  warn.style.display = off ? '' : 'none';
 }
 document.getElementById('scraper-type').addEventListener('change', updateTypeHint);
 updateTypeHint();

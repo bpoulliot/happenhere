@@ -63,7 +63,7 @@ _NOT_A_SOURCE: dict[str, str] = {
     "eventim.us": "See Tickets",
     "etix.com": "Etix",
 }
-# Eventbrite runs one site per country (eventbrite.com, .co.uk, .com.au, ...): item 16 decides.
+# Eventbrite runs one site per country (eventbrite.com, .co.uk, .com.au, ...). Recognition only names the platform; the `eventbrite` type itself is disabled (item 16).
 _EVENTBRITE_RE = re.compile(r"(?:^|\.)eventbrite\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$")
 
 

@@ -7,6 +7,7 @@ concurrency:
 on:
   push:
     branches: [main]
+    tags: ["v*"]   # a release tag (release.yml) publishes the versioned image
   pull_request:
     branches: [main]
   schedule:

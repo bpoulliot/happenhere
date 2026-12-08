@@ -21,6 +21,13 @@ from .base import EventData
 log = logging.getLogger(__name__)
 
 _URL_TPL = "https://www.eventbrite.com/d/{region}/events/"
+# Roadmap 16 (the owner, 2026-12-06): the type stays, disabled, with this warning. Its terms of
+# service forbid what it does, and the sanctioned paths (API v3 with a private token, the
+# distribution partner program) are not built.
+DISABLED = (
+    "Eventbrite's terms of service (13.1) forbid scraping its site, and this type scrapes it. "
+    "It stays disabled; roadmap 16 holds the sanctioned alternatives"
+)
 MISSING_LOCATION = (
     "Eventbrite needs a search location in the US (a ZIP code or a city), "
     "or the location's own Eventbrite region: nothing to search"
@@ -41,6 +48,8 @@ _DATE_RE = re.compile(r"(?:\w+,\s+)?(\w+)\s+(\d+)(?:\s*[•·]\s*(\d{1,2}:\d{2}\
 class EventbriteScraper(PlaywrightScraper):
     SOURCE_NAME = "eventbrite"
     LOCATION_AWARE = True
+    ENABLED = False  # roadmap 16: the admin refuses to enable the type and `scrape` refuses to run
+    DISABLED_REASON = DISABLED
 
     def __init__(self, config, location=None):
         super().__init__(config)
@@ -56,6 +65,8 @@ class EventbriteScraper(PlaywrightScraper):
         return _URL_TPL.format(region=self._region())
 
     def scrape(self) -> list[EventData]:
+        if not self.ENABLED:  # before any browser: a source enabled before this rule fails here
+            raise ValueError(DISABLED)
         if not self._region():  # refuse before Chromium starts (as item 29 did for Meetup)
             raise ValueError(MISSING_LOCATION)
         return super().scrape()

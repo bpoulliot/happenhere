@@ -55,7 +55,7 @@ from . import logredact
 from .models import SearchLocation, Source
 from .netguard import NonPublicURL, require_public_url
 from .scrapers import ticketmaster
-from .scrapers.registry import is_location_aware, scraper_types
+from .scrapers.registry import disabled_reason, is_location_aware, scraper_types
 
 log = logging.getLogger(__name__)
 
@@ -193,6 +193,10 @@ def _validate_entry(raw: object, label: str) -> tuple[dict | None, list[str]]:
         enabled = True
 
     refusal: str | None = None
+    if enabled and isinstance(stype, str):
+        reason = disabled_reason(stype)
+        if reason:  # roadmap 16: a disabled type is never enabled (a disabled entry is fine)
+            errors.append(f"{label}: {reason}")
     url = raw.get("url", "")
     url = "" if url is None else url
     if not isinstance(url, str):

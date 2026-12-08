@@ -36,7 +36,7 @@ from ..models import Event, SearchLocation, Source, shown_events
 from ..netguard import REASONS, NonPublicURL
 from ..plugins import get_report as get_plugin_report
 from ..scrapers import ticketmaster_venue
-from ..scrapers.registry import TYPE_LABELS, is_location_aware, scraper_types
+from ..scrapers.registry import TYPE_LABELS, disabled_reason, is_location_aware, scraper_types
 from ..sources import (
     _TAG_RE,
     GUARD_REFUSAL_MARK,
@@ -705,6 +705,11 @@ def _location_choices() -> list[dict]:
         return [{"id": r.id, "label": r.label} for r in _locations.all_locations(session)]
 
 
+def _disabled_types() -> dict[str, str]:
+    """Type key to the fixed warning, for every switched-off type (roadmap 16)."""
+    return {k: r for k, _ in scraper_types() if (r := disabled_reason(k))}
+
+
 def _location_aware_types() -> list[str]:
     return [k for k, _ in scraper_types() if is_location_aware(k)]
 
@@ -721,6 +726,7 @@ async def source_new_page(request: Request):
             "detection": None,
             "locations": _location_choices(),
             "location_aware_types": _location_aware_types(),
+            "disabled_types": _disabled_types(),
         },
     )
 
@@ -742,6 +748,7 @@ async def source_edit_page(request: Request, source_name: str):
             "detection": None,
             "locations": _location_choices(),
             "location_aware_types": _location_aware_types(),
+            "disabled_types": _disabled_types(),
         },
     )
 
@@ -797,6 +804,16 @@ def _refused_to_enable(refusal: NonPublicURL) -> PlainTextResponse:
         f"Source URL refused: {reason}. A source can only be enabled once its URL passes this check.",
         status_code=400,
     )
+
+
+def _type_disabled(scraper_type: str) -> PlainTextResponse | None:
+    """A 400 when the type is switched off (roadmap 16: Eventbrite); the text is a class constant."""
+    reason = disabled_reason(scraper_type)
+    if reason:
+        return PlainTextResponse(
+            f"{reason}. A source of this type cannot be enabled.", status_code=400
+        )
+    return None
 
 
 def _check_error(refusal: NonPublicURL | None, scraper_type: str, url: str) -> str | None:
@@ -859,6 +876,8 @@ async def source_create(
         url, refused = _ticketmaster_venue_url(url)
         if refused:
             return refused
+    if enabled == "on" and (off := _type_disabled(scraper_type)):
+        return off
     refusal = _url_refusal(url)
     if refusal and enabled == "on":
         return _refused_to_enable(refusal)
@@ -917,6 +936,8 @@ async def source_update(
         url, refused = _ticketmaster_venue_url(url)
         if refused:
             return refused
+    if enabled == "on" and (off := _type_disabled(scraper_type)):
+        return off
     refusal = _url_refusal(url)
     if refusal and enabled == "on":
         return _refused_to_enable(refusal)
@@ -972,6 +993,8 @@ async def toggle_source(source_name: str):
         src = session.query(Source).filter_by(name=source_name).first()
         if src:
             if not src.enabled:  # enabling runs the guard again (item 24); disabling never does
+                if off := _type_disabled(src.type or ""):
+                    return off
                 refusal = _url_refusal(src.url or "")
                 if refusal:
                     return _refused_to_enable(refusal)
