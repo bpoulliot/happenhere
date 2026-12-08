@@ -29,7 +29,8 @@ import sys
 # scripts/, tools/, .github/, the Dockerfile, pyproject.toml and .gitleaks.toml for `.md`, README,
 # ROADMAP and glob() when item 35 landed. That grep found none outside CODE_DIRS: the one .md a
 # test reads is app/geodata/SOURCE.md (tests/test_search_locations.py), which app/ covers, and
-# the Dockerfile copies only requirements.txt, VERSION and app/.
+# the Dockerfile copies only pyproject.toml, uv.lock, scripts/install_uv.sh, VERSION and app/
+# (item 37 moved the dependency list from requirements.txt into pyproject.toml and uv.lock).
 CODE_MD: frozenset[str] = frozenset()
 # A .md under these is a fixture, shipped data, a template or a workflow's input, never prose:
 # code. app/ is copied whole into the image.

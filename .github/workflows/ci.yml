@@ -12,8 +12,21 @@ on:
   schedule:
     - cron: "0 5 * * 1"   # weekly Monday security re-scan
 
+# Pins (roadmap 37, ~/docker I320): nothing here resolves at run time. Actions are commits
+# (the tag beside each), the runner is a fixed image, uv is a version checked against its
+# installer's sha256, gitleaks and Trivy are releases checked against their tarball's sha256,
+# the BuildKit builder is a digest, and every Python tool and dependency comes from uv.lock
+# (`uv sync --frozen`). scripts/bump_pins.py moves them all together in one dated "bump pins"
+# PR (.github/workflows/bump-pins.yml); tests/test_ci_pins.py holds that none of it floats.
+# Not pinned, and why: the Trivy vulnerability DB and the Debian packages the image's
+# `apt-get upgrade` layer pulls (both must follow upstream fixes: item 36), the 3.12.x patch
+# release setup-python resolves, and the runner label (ubuntu-26.04), a hand bump.
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository }}
+  UV_VERSION: "0.13.13"
+  UV_INSTALLER_SHA256: "6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d"
+  UV_LINK_MODE: copy
+  UV_PYTHON_DOWNLOADS: never
 
 # Docs-only PRs (roadmap 35). A pull request whose every changed file is prose
 # Markdown still runs all four required jobs, and each still reports, so no
@@ -37,14 +50,14 @@ jobs:
   # ── Docs-only detector (pull requests only) ─────────────────────────────────
   changes:
     name: Docs-only detector
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # the PR's base commit, not just its head
 
@@ -60,33 +73,35 @@ jobs:
     name: Lint & Security
     needs: changes
     if: always()   # also when `changes` was skipped (push, schedule) or failed: the full run
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
-      pull-requests: read   # gitleaks-action reads the PR commit list on pull_request events
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # gitleaks needs the PR base commit to diff on pull_request events
+          fetch-depth: 0   # gitleaks scans the whole commit history
 
       # Both lanes. Standard library, the runner's python3: needs no install.
       - name: Roadmap numbers
         run: python3 tools/check_roadmap_numbers.py
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: needs.changes.outputs.docs_only != 'true'
         with:
           python-version: "3.12"
-          cache: pip
 
-      - name: Install tooling
+      - name: Install uv (pinned, sha256-checked)
         if: needs.changes.outputs.docs_only != 'true'
-        run: pip install ruff black bandit[toml] pip-audit
+        run: sh scripts/install_uv.sh
 
-      - name: Install project deps
+      # The lint group (ruff, black, bandit, pip-audit) and the runtime dependencies,
+      # exactly as uv.lock pins them. --frozen: never re-resolve.
+      - name: Install lint/security tools and project dependencies (uv.lock)
         if: needs.changes.outputs.docs_only != 'true'
-        run: pip install -r requirements.txt
+        run: |
+          uv sync --frozen --no-default-groups --group lint
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Lint (ruff)
         if: needs.changes.outputs.docs_only != 'true'
@@ -98,7 +113,7 @@ jobs:
 
       - name: Lint Dockerfile (hadolint)
         if: needs.changes.outputs.docs_only != 'true'
-        uses: hadolint/hadolint-action@v3.5.0
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
           failure-threshold: error
@@ -109,20 +124,29 @@ jobs:
 
       - name: Dependency audit (pip-audit)
         if: needs.changes.outputs.docs_only != 'true'
-        run: pip-audit -r requirements.txt
+        run: |
+          uv export --frozen --no-emit-project --no-hashes --no-default-groups -o "$RUNNER_TEMP/audit-requirements.txt"
+          pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/audit-requirements.txt"
 
-      # Both lanes.
+      # Both lanes. The release's own tarball, checked against its published sha256
+      # (scripts/bump_pins.py reads both from the release), scanning the whole history.
       - name: Secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v3
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_RELEASE: "8.24.3"
+          GITLEAKS_TARBALL_SHA256: "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c"
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_RELEASE}/gitleaks_${GITLEAKS_RELEASE}_linux_x64.tar.gz"
+          echo "${GITLEAKS_TARBALL_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact -v --no-banner .
 
   # ── Tests ───────────────────────────────────────────────────────────────────
   test:
     name: Tests (Python ${{ matrix.python-version }})
     needs: changes
     if: always()   # also when `changes` was skipped or failed: the full run
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     strategy:
       fail-fast: false
@@ -130,24 +154,28 @@ jobs:
         python-version: ["3.12"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Docs lane only; pytest runs the same file in the full lane.
       - name: Tests that read Markdown
         if: needs.changes.outputs.docs_only == 'true'
         run: python3 -m unittest -v tests/test_ci_tools.py
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: needs.changes.outputs.docs_only != 'true'
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
 
-      - name: Install deps
+      - name: Install uv (pinned, sha256-checked)
+        if: needs.changes.outputs.docs_only != 'true'
+        run: sh scripts/install_uv.sh
+
+      # Runtime dependencies plus the dev group (pytest), as uv.lock pins them.
+      - name: Install project dependencies (uv.lock)
         if: needs.changes.outputs.docs_only != 'true'
         run: |
-          pip install -r requirements.txt
-          pip install pytest
+          uv sync --frozen
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run smoke tests
         if: needs.changes.outputs.docs_only != 'true'
@@ -158,7 +186,7 @@ jobs:
     name: CodeQL
     needs: changes
     if: always()   # also when `changes` was skipped or failed: the full run
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Code scanning (the upload) needs GitHub Advanced Security on a private repo,
     # so results are not uploaded: the job reads the SARIF itself and fails on any
     # finding. Blocking, like every other check.
@@ -167,18 +195,18 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs_only != 'true'
 
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
         if: needs.changes.outputs.docs_only != 'true'
         with:
           languages: python
 
-      - uses: github/codeql-action/autobuild@v3
+      - uses: github/codeql-action/autobuild@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
         if: needs.changes.outputs.docs_only != 'true'
 
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
         if: needs.changes.outputs.docs_only != 'true'
         with:
           category: "/language:python"
@@ -219,18 +247,20 @@ jobs:
   # ── Docker Build + Scan ─────────────────────────────────────────────────────
   docker:
     name: Docker Build & Scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [changes, lint, test]
     # always() so a skipped `changes` (push) does not skip this job; it still waits for lint
     # and test to SUCCEED, as before roadmap 35.
     if: always() && needs.lint.result == 'success' && needs.test.result == 'success'
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs_only != 'true'
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         if: needs.changes.outputs.docs_only != 'true'
+        with:
+          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c  # moby/buildkit:buildx-stable-1
 
       - name: Day stamp for the apt layer (item 36)
         id: day
@@ -238,7 +268,7 @@ jobs:
 
       - name: Build image
         if: needs.changes.outputs.docs_only != 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: APT_REFRESH=${{ steps.day.outputs.d }}
@@ -248,20 +278,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # The release's own tarball, checked against its published sha256. Its vulnerability
+      # DB is not pinned: it must follow upstream fixes (item 36).
       - name: Scan for vulnerabilities (Trivy)
         if: needs.changes.outputs.docs_only != 'true'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
-        with:
-          image-ref: happenhere:ci
-          format: table
-          exit-code: "1"
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
+        env:
+          TRIVY_RELEASE: "0.70.0"
+          TRIVY_TARBALL_SHA256: "8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9"
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_RELEASE}/trivy_${TRIVY_RELEASE}_Linux-64bit.tar.gz"
+          echo "${TRIVY_TARBALL_SHA256}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" image --format table --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed \
+            --pkg-types os,library happenhere:ci
 
   # ── Publish to GHCR ─────────────────────────────────────────────────────────
   publish:
     name: Publish to GHCR
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: docker
     # Explicit, not the implicit success(): that also reads `changes`, an indirect dependency
     # skipped on every push, and would skip this job on main. Same condition as before roadmap 35.
@@ -274,11 +309,13 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c  # moby/buildkit:buildx-stable-1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -286,7 +323,7 @@ jobs:
 
       - name: Generate image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
@@ -300,7 +337,7 @@ jobs:
         run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: APT_REFRESH=${{ steps.day.outputs.d }}

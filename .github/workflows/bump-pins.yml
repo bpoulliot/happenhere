@@ -1,0 +1,69 @@
+name: Bump pins
+
+# Roadmap 37 (~/docker I320, decided 2026-12-02): the pins CI and the image run on (uv.lock,
+# uv, the gitleaks and Trivy releases, every action's commit, the python base digest, the
+# BuildKit builder digest) move in one dated "bump pins" PR that this job opens and merges
+# itself once every check is green on its head SHA. A red bump PR waits for the operator, and
+# no second one opens beside it.
+#
+# Once a day, scripts/bump_pins.py (its docstring is the spec):
+#   1. settles an open `bump/pins-*` PR: merges it if green, else leaves it;
+#   2. otherwise bumps on the 1st of the month (UTC), on a manual dispatch, or when
+#      pip-audit finds a known vulnerability in the locked dependencies (this job
+#      runs the audit daily, so a finding is picked up within a day);
+#   3. never touches the runner label (ubuntu-26.04), a new action major or a new
+#      python minor: hand bumps.
+#
+# TOKEN: the PR must be pushed and opened by a user whose events start CI (the job's
+# GITHUB_TOKEN's do not, and it may not edit workflow files), and merged by one allowed
+# to merge to main. That is the repo Actions secret PIN_BUMP_TOKEN: a fine-grained PAT
+# on this repository with Contents, Pull requests and Workflows read/write and Checks
+# read. Without it a due bump prints its plan and the run is red.
+#
+# Pins here are the same as ci.yml's (tests/test_ci_pins.py holds them equal).
+
+on:
+  schedule:
+    - cron: "41 7 * * *"  # daily 07:41 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Bump in the working tree and print the diff; no commit, push, PR or merge"
+        type: boolean
+        default: false
+
+env:
+  UV_VERSION: "0.13.13"
+  UV_INSTALLER_SHA256: "6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d"
+  UV_LINK_MODE: copy
+  UV_PYTHON_DOWNLOADS: never
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PIN_BUMP_TOKEN || github.token }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, sha256-checked)
+        run: sh scripts/install_uv.sh
+
+      - name: Settle an open bump PR, or bump when due
+        env:
+          PIN_BUMP_TOKEN: ${{ secrets.PIN_BUMP_TOKEN }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          git config user.name "happenhere pin bump"
+          git config user.email "pin-bump@users.noreply.github.com"
+          python3 scripts/bump_pins.py run $FORCE $DRY_RUN
