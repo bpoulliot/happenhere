@@ -357,7 +357,9 @@ off-`main` refusal, and that `release.yml` has no `git push ... main` and no `gi
 `VERSION` on `main` and has `dry_run`. They failed on `origin/main` (no `scripts/release.py`).
 
 **Proof.** `release.py open --bump minor --dry-run` and `release.py tag --dry-run` ran from the
-branch, then the workflow was dispatched on the branch with `dry_run` (see the PR). **No release was
+branch, then `release.yml` was dispatched on the branch with `bump=minor, dry_run=true` (Actions run
+47967412392: green, printed `release plan: 0.1.0 -> 0.2.0 (minor), branch release/v0.2.0, tag v0.2.0` and the
+`VERSION` diff; the tag job was skipped). **No release was
 cut**: the repository has no tag yet and no token secret, so the first real release is the operator's
 call: run **Release** with a bump type from `main` once `PIN_BUMP_TOKEN` exists.
 ### 09 — Dependency bumps, low risk — DONE
