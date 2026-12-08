@@ -1,8 +1,12 @@
 FROM python:3.12-slim
 
 # apt-get upgrade: pull Debian security updates the base image may lag behind
-# (Trivy fails the build on fixed HIGH/CRITICAL CVEs in base-layer packages)
-RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+# (Trivy fails the build on fixed HIGH/CRITICAL CVEs in base-layer packages).
+# APT_REFRESH (item 36): CI passes the UTC date. CI's layer cache keys a RUN on its text, so
+# without it this layer stayed cached for weeks and never took a security update.
+ARG APT_REFRESH=unset
+RUN echo "apt refresh: ${APT_REFRESH}" \
+    && apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     curl \
     # Chromium runtime deps (Debian trixie names — playwright install-deps uses Ubuntu names)

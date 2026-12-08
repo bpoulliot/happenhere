@@ -66,7 +66,7 @@ item that is not READY.
 | 33 | 1 | Date-range filter on the events page and `/api/events` (`?from=` / `?to=`, whole local days) | **DONE** |
 | 34 | 0 | A re-scraped event's categories never reached its stored row: a row kept its first scrape's categories | **DONE** |
 | 35 | 2 | Docs-only PRs skip CI's heavy steps (every required check still reports); a duplicate-roadmap-number check | **DONE** |
-| 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, and a test sorts day-of-month strings | **DONE** |
+| 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, a test sorts day-of-month strings, a cached apt layer never takes security updates | **DONE** |
 
 ### 01 — Green CI and safety fixes — DONE
 
@@ -1763,5 +1763,11 @@ before collecting anything, and a fresh install fails the same way.
 * **`tests/test_truncation_cut.py`** sorted `"%d %H:%M"` strings, which orders a show on the 2nd
   after one on the 27th: it fails whenever the run's +26 days crosses a month end (it did, on
   2026-12-07). It sorts the datetimes now.
+* **Docker Build & Scan** failed Trivy on two HIGH openssl CVEs that Debian had fixed, although the
+  Dockerfile runs `apt-get upgrade`: the build log shows that layer `CACHED`. CI's `type=gha`
+  layer cache keys a `RUN` on its text, so the layer was never rebuilt. The Dockerfile has an
+  `ARG APT_REFRESH` that the apt `RUN` names, and both build steps (check and publish) pass the UTC
+  date, so the layer is rebuilt once a day and a security update reaches CI and the published
+  image within a day.
 
 Both reproduce on `main` as it was (same install, no item 32 change).
