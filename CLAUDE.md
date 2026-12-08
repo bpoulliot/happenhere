@@ -22,6 +22,10 @@ aggregates events from those sources.
 
 - `main` accepts changes only through a pull request with every CI check green
   (branch ruleset). Work in a worktree: `git worktree add /tmp/hh-NN-slug -b item-NN-slug origin/main`.
+- **Everything CI resolves is pinned** (item 37): `uv.lock` holds Python tools and dependencies
+  (CI and the Dockerfile run `uv sync --frozen`), actions are commits, images are digests, uv, gitleaks
+  and Trivy are releases checked by sha256. `bump-pins.yml` opens a dated "bump pins" PR monthly. To
+  change a dependency by hand, edit `pyproject.toml` and run `uv lock`; never `pip install` in CI.
 - Before every commit: `ruff check app/`, `black --check app/`, `bandit -r app/ -ll -x app/web/static`,
   `pytest tests/`, `gitleaks protect --staged`.
 

@@ -25,7 +25,7 @@ item that is not READY.
   their heavy steps; the secret scan, the roadmap number check and the tests that read Markdown
   still run (item 35).
 
-**Next free item number: 37.** Always re-read it here before filing.
+**Next free item number: 38.** Always re-read it here before filing.
 
 ## Items
 
@@ -67,6 +67,7 @@ item that is not READY.
 | 34 | 0 | A re-scraped event's categories never reached its stored row: a row kept its first scrape's categories | **DONE** |
 | 35 | 2 | Docs-only PRs skip CI's heavy steps (every required check still reports); a duplicate-roadmap-number check | **DONE** |
 | 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, a test sorts day-of-month strings, a cached apt layer never takes security updates | **DONE** |
+| 37 | 2 | Pin CI's tools and the image (`uv.lock` + `--frozen`, actions by commit, images by digest, tool binaries by release + sha256); a scheduled "bump pins" PR that merges itself on green | **DONE** (token step open) |
 
 ### 01 — Green CI and safety fixes — DONE
 
@@ -1771,3 +1772,87 @@ before collecting anything, and a fresh install fails the same way.
   image within a day.
 
 Both reproduce on `main` as it was (same install, no item 32 change).
+
+### 37 — Pin CI's tools and the image; a scheduled "bump pins" PR — DONE
+
+**Why** (operator, 2026-12-02, `~/docker` I320): a tool release can turn `main` red, or change what a
+build produces, with nothing in the tree changed (item 36 was that, twice). Every dependency, tool,
+action and image CI and the image build use is now a fixed value, and one dated PR moves them together.
+
+**What is pinned, and how**
+
+* **Python.** `pyproject.toml` holds the runtime dependencies (exact pins, moved from
+  `requirements.txt`, which is gone) and two dependency groups: `dev` (pytest, the default group:
+  the test job) and `lint` (ruff, black, bandit, pip-audit: the lint job). `uv.lock` holds the whole
+  resolved set with file hashes. CI and the Dockerfile install with `uv sync --frozen`; the image
+  takes `--no-dev` into the base image's own interpreter (`UV_PROJECT_ENVIRONMENT=/usr/local`).
+  `[tool.uv] package = false`: the app runs from `app/`, it is never built or installed.
+* **uv** by version, its versioned installer checked against a pinned sha256 (`scripts/install_uv.sh`,
+  used by every workflow and the Dockerfile; the installer carries the sha256 of the tarball it
+  downloads, so one hash pins the binary).
+* **gitleaks and Trivy** by release, each tarball checked against its sha256 before it is unpacked.
+  They replace `gitleaks-action` and `trivy-action`, which download their binary unchecked, and
+  at a version the action chose (8.24.3 and v0.70.0 on the last unpinned run, which is what is
+  pinned). The secret scan now reads the whole history (`gitleaks git`), not the PR's commit range:
+  0 findings in the 94 commits of `main` at the time. Trivy runs the same options the action passed
+  (`CRITICAL,HIGH`, `--ignore-unfixed`, `--pkg-types os,library`, exit 1).
+* **Actions** by full commit with the tag as a comment (9 actions across the three workflows), the
+  runner label `ubuntu-26.04` (it was `ubuntu-latest`, which resolved to 26.04), the python base
+  image by digest (the tag is the comment above `FROM`), the BuildKit builder
+  `setup-buildx-action` pulls (`moby/buildkit:buildx-stable-1`, BuildKit v0.35.1 on the last run)
+  by digest, in both buildx steps.
+* **Not pinned, on purpose:** Trivy's vulnerability DB and the Debian packages of the image's
+  `apt-get upgrade` layer (both must follow upstream fixes: item 36), and the 3.12.x patch release
+  `setup-python` resolves (3.12.16 on the last run).
+* **Dependabot is removed** (`.github/dependabot.yml`): it would move the same pins from a second
+  direction, and a PR against `requirements.txt` can no longer apply. Its open PRs are stale.
+
+**Before and after** (the last unpinned green run, the `push` run of `main` at `3d1b957`, run
+47961892217, against the first pinned tree). The lock was resolved with `--exclude-newer` at that
+run's time, then re-locked without it (no version moved), so the first pinned run equals the last
+unpinned one:
+
+| What | Last unpinned run | Pinned |
+|---|---|---|
+| ruff / black / bandit / pip-audit / pytest | 0.17.6 / 26.12.0 / 1.9.4 / 2.10.1 / 9.2.0 | identical |
+| runtime and test packages (the three installs' 52, 57 and 80 packages, 86 locked) | as installed that day | **0 differences** (checked package by package) |
+| the image's 52 packages | as installed that day | identical (a local build of the pinned Dockerfile; the one extra is the base image's `pip`) |
+| gitleaks / Trivy | 8.24.3 / v0.70.0 (the actions' defaults) | 8.24.3 / 0.70.0 |
+| python base image | `3.12-slim` at `sha256:5b5fe805…` | the same digest |
+| BuildKit | `buildx-stable-1` = v0.35.1 | its digest (`sha256:baf6138e…`) |
+| runner / uv | `ubuntu-latest` = 26.04 / none (pip) | `ubuntu-26.04` / 0.13.13 |
+
+In the lock but in none of the three installs: `pip` (a dependency of `pip-api`; the runner's own was
+there before) and `colorama` (a Windows-only marker of pytest, never installed on Linux).
+
+**The bump job** (`.github/workflows/bump-pins.yml`, `scripts/bump_pins.py`, whose docstring is the
+spec): daily 07:41 UTC. An open `bump/pins-*` PR is settled first (merged, pinned to its head SHA,
+when every check run on that SHA is `success`, `skipped` or `neutral` and the four required ones are
+present; a red one is left for the operator, and no second one opens beside it). Otherwise it
+bumps on the 1st of the month (UTC), on a manual dispatch, or when `pip-audit` finds a known
+vulnerability in the locked runtime set (it runs that audit daily). A bump re-resolves uv,
+gitleaks, Trivy, every action (newest release **within the major it follows**), the base and
+builder digests, and runs `uv lock --upgrade` with the new uv. **Hand bumps:** a new action major,
+a new python minor, the runner label. **Never auto-moved:** the runtime dependencies in
+`pyproject.toml` are exact pins, so `uv lock --upgrade` moves only their transitive set and the
+tools; a vulnerability in one of those exact pins (or a framework bump) is a hand item with a render
+test run, as before, and it shows as a red `pip-audit` step on every PR rather than as a bump. Nothing
+here is measured, so nothing is excluded from bumping.
+
+* **Proof, logic:** `tests/test_bump_pins.py` (hermetic: fake resolvers, GitHub and `uv`) and
+  `tests/test_ci_pins.py` (the real files). Eight mutants of the pins (an action back to a tag, a
+  floating runner, `uv sync` without `--frozen`, an unpinned builder, a dropped sha256 check, an
+  unpinned base, and two copies of the uv pin that disagree) each turn them red.
+* **Proof, end to end,** on a throwaway extract of this tree with no token, as a
+  `workflow_dispatch` with `dry_run` runs it: it found the bump due, installed the new uv, rewrote the
+  pins (gitleaks 8.24.3 → 8.30.1, Trivy 0.70.0 → 0.77.0 with each release's own sha256; the
+  resolver's gitleaks sha256 equals the one van1sh pinned independently), ran `uv lock --upgrade`
+  (against a lock seeded as of 2026-12-04 it moved black, cryptography, filelock, idna and
+  opentelemetry-api to today's), printed the diff and stopped: nothing committed, pushed or opened.
+  The first real bump moves gitleaks and Trivy as above and may go red; that is what it is for.
+
+**Operator step (open):** add the repository Actions secret **`PIN_BUMP_TOKEN`**, a fine-grained
+personal access token on this repository with Contents, Pull requests and Workflows read/write and
+Checks read. The job's own `GITHUB_TOKEN` cannot start CI on the PR it opens or edit workflow files,
+so without the secret a due bump prints its plan and the daily run is red. The `main` ruleset has no
+bypass list and requires the four checks; the token's user must be allowed to merge once they are green.
