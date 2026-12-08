@@ -232,11 +232,16 @@ jobs:
       - uses: docker/setup-buildx-action@v3
         if: needs.changes.outputs.docs_only != 'true'
 
+      - name: Day stamp for the apt layer (item 36)
+        id: day
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Build image
         if: needs.changes.outputs.docs_only != 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
+          build-args: APT_REFRESH=${{ steps.day.outputs.d }}
           push: false
           load: true
           tags: happenhere:ci
@@ -290,10 +295,15 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
+      - name: Day stamp for the apt layer (item 36)
+        id: day
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
           context: .
+          build-args: APT_REFRESH=${{ steps.day.outputs.d }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

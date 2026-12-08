@@ -415,8 +415,9 @@ def test_a_plugin_type_keeps_two_shows_and_its_truncated_list_keeps_rows_past_th
         first = run_single_scraper("plug")
         assert (first["new"], first["retired"]) == (4, 0)
         with db.get_session() as s:
-            starts = sorted(e.start_dt.strftime("%d %H:%M") for e in s.query(Event).all())
-        assert len(starts) == 4 and starts[0][3:] == "19:00" and starts[1][3:] == "21:30"
+            starts = sorted(e.start_dt for e in s.query(Event).all())  # not "%d ...": a month ends
+        assert len(starts) == 4
+        assert (starts[0].strftime("%H:%M"), starts[1].strftime("%H:%M")) == ("19:00", "21:30")
         second = run_single_scraper("plug")
         assert second["retired"] == 0
         assert not any(_retired().values())
