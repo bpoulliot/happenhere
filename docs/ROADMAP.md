@@ -25,7 +25,7 @@ item that is not READY.
   their heavy steps; the secret scan, the roadmap number check and the tests that read Markdown
   still run (item 35).
 
-**Next free item number: 38.** Always re-read it here before filing.
+**Next free item number: 39.** Always re-read it here before filing.
 
 ## Items
 
@@ -68,6 +68,7 @@ item that is not READY.
 | 35 | 2 | Docs-only PRs skip CI's heavy steps (every required check still reports); a duplicate-roadmap-number check | **DONE** |
 | 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, a test sorts day-of-month strings, a cached apt layer never takes security updates | **DONE** |
 | 37 | 2 | Pin CI's tools and the image (`uv.lock` + `--frozen`, actions by commit, images by digest, tool binaries by release + sha256); a scheduled "bump pins" PR that merges itself on green | **DONE** (token step open) |
+| 38 | 2 | Retire `release.yml` for a hand-made version-bump PR and release (filed on a defect item 08 already fixed) | **READY** (decided 2026-12-23) |
 
 ### 01 — Green CI and safety fixes — DONE
 
@@ -1944,3 +1945,12 @@ personal access token on this repository with Contents, Pull requests and Workfl
 Checks read. The job's own `GITHUB_TOKEN` cannot start CI on the PR it opens or edit workflow files,
 so without the secret a due bump prints its plan and the daily run is red. The `main` ruleset has no
 bypass list and requires the four checks; the token's user must be allowed to merge once they are green.
+
+### 38 — Retire `release.yml` for a hand-made release recipe — READY
+
+**Filed 2026-12-24** from a note elsewhere that this repository's `release.yml` commits the `VERSION`
+bump and pushes it straight to `main`, which the ruleset (no bypass actors) refuses.
+
+**Decided (operator, 2026-12-23, interactive):** "Use the PR recipe": retire `release.yml`, document
+the version-bump PR and then the release. No bypass, no new secret. The question was asked about
+another repository with that defect, with this one named as having the same problem.
