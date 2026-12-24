@@ -38,7 +38,7 @@ item that is not READY.
 | 05 | 1 | Idempotent source import/export from a YAML file | **DONE** |
 | 06 | 2 | Per-source canary: a source that returns zero events or keeps failing raises one alert | **DONE** |
 | 07 | 0 | Deprecations that will break: `datetime.utcnow()`, `ORJSONResponse`, authlib/Starlette on `httpx` | **DONE** |
-| 08 | 2 | Release workflow without a personal access token, compatible with a PR-only `main` | **DONE** (token step open; no release cut yet) |
+| 08 | 2 | Release workflow without a personal access token, compatible with a PR-only `main` | **DONE** (no release cut yet) |
 | 09 | 0 | Dependency bumps, low risk: CI actions and patch-level libraries (Dependabot) | **DONE** |
 | 10 | 0 | Web-framework bump: FastAPI and uvicorn (Starlette moves with them) | **DONE** |
 | 11 | 3 | Facebook and Instagram as event sources; reading event flyers with a vision model | **DONE** (won't-do) |
@@ -67,8 +67,8 @@ item that is not READY.
 | 34 | 0 | A re-scraped event's categories never reached its stored row: a row kept its first scrape's categories | **DONE** |
 | 35 | 2 | Docs-only PRs skip CI's heavy steps (every required check still reports); a duplicate-roadmap-number check | **DONE** |
 | 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, a test sorts day-of-month strings, a cached apt layer never takes security updates | **DONE** |
-| 37 | 2 | Pin CI's tools and the image (`uv.lock` + `--frozen`, actions by commit, images by digest, tool binaries by release + sha256); a scheduled "bump pins" PR that merges itself on green | **DONE** (token step open) |
-| 38 | 2 | Retire `release.yml` for a hand-made version-bump PR and release (filed on a defect item 08 already fixed) | **READY** (decided 2026-12-23) |
+| 37 | 2 | Pin CI's tools and the image (`uv.lock` + `--frozen`, actions by commit, images by digest, tool binaries by release + sha256); a scheduled "bump pins" PR that merges itself on green | **DONE** |
+| 38 | 2 | Retire `release.yml` for a hand-made version-bump PR and release (filed on a defect item 08 already fixed) | **NEEDS DECISION** (keep item 08's workflow, recommended, or retire it) |
 
 ### 01 — Green CI and safety fixes — DONE
 
@@ -349,9 +349,9 @@ tags after it merges.
 **Token (operator step, shared with item 37).** The PR and the tag must be pushed by a user whose
 events start CI; the job's own `GITHUB_TOKEN`'s do not. Both halves use the repository Actions secret
 `PIN_BUMP_TOKEN` (the fine-grained PAT item 37 needs: Contents, Pull requests and Workflows
-read/write), falling back to `GITHUB_TOKEN`: the PR opens (if the repository lets Actions open PRs)
+read/write; set 2026-12-08), falling back to `GITHUB_TOKEN`: the PR opens (if the repository lets Actions open PRs)
 but no check starts on it, and the tag publishes no image. The old `GH_PAT` secret is no longer
-read. At the time of this change the repository holds no Actions secret at all.
+read. At the time of this change the repository held no Actions secret at all.
 
 **Tests** (`tests/test_release.py`, 23): the version arithmetic, each refusal, the tag rule, the
 off-`main` refusal, and that `release.yml` has no `git push ... main` and no `git commit`, triggers on
@@ -361,8 +361,8 @@ off-`main` refusal, and that `release.yml` has no `git push ... main` and no `gi
 branch, then `release.yml` was dispatched on the branch with `bump=minor, dry_run=true` (Actions run
 47967412392: green, printed `release plan: 0.1.0 -> 0.2.0 (minor), branch release/v0.2.0, tag v0.2.0` and the
 `VERSION` diff; the tag job was skipped). **No release was
-cut**: the repository has no tag yet and no token secret, so the first real release is the operator's
-call: run **Release** with a bump type from `main` once `PIN_BUMP_TOKEN` exists.
+cut**: the repository has no tag yet, so the first real release is the operator's call: run **Release**
+with a bump type from `main` (`PIN_BUMP_TOKEN` exists since 2026-12-08).
 ### 09 — Dependency bumps, low risk — DONE
 
 The open Dependabot PRs that touch CI actions or patch-level libraries (not FastAPI, Starlette or
@@ -1940,13 +1940,13 @@ here is measured, so nothing is excluded from bumping.
   opentelemetry-api to today's), printed the diff and stopped: nothing committed, pushed or opened.
   The first real bump moves gitleaks and Trivy as above and may go red; that is what it is for.
 
-**Operator step (open):** add the repository Actions secret **`PIN_BUMP_TOKEN`**, a fine-grained
+**Operator step (done 2026-12-08):** add the repository Actions secret **`PIN_BUMP_TOKEN`**, a fine-grained
 personal access token on this repository with Contents, Pull requests and Workflows read/write and
 Checks read. The job's own `GITHUB_TOKEN` cannot start CI on the PR it opens or edit workflow files,
 so without the secret a due bump prints its plan and the daily run is red. The `main` ruleset has no
 bypass list and requires the four checks; the token's user must be allowed to merge once they are green.
 
-### 38 — Retire `release.yml` for a hand-made release recipe — READY
+### 38 — Retire `release.yml` for a hand-made release recipe — NEEDS DECISION
 
 **Filed 2026-12-24** from a note elsewhere that this repository's `release.yml` commits the `VERSION`
 bump and pushes it straight to `main`, which the ruleset (no bypass actors) refuses.
@@ -1954,3 +1954,32 @@ bump and pushes it straight to `main`, which the ruleset (no bypass actors) refu
 **Decided (operator, 2026-12-23, interactive):** "Use the PR recipe": retire `release.yml`, document
 the version-bump PR and then the release. No bypass, no new secret. The question was asked about
 another repository with that defect, with this one named as having the same problem.
+
+**Nothing was built: the defect is not here any more** (checked 2026-12-24 on `7751c74`).
+
+* The described workflow existed until item 08 replaced it (PR #62, merged 2026-12-08): it ran
+  `git push origin main` with `GH_PAT`. The note was not updated after that merge.
+* Today `release.yml` never pushes to `main`. Its two halves push a `release/vX.Y.Z` branch and a `v*`
+  tag. The ruleset covers the default branch only (`~DEFAULT_BRANCH`, no bypass actors) and there is no
+  tag ruleset, so neither push is refused by it. `tests/test_release.py` holds that there is no push to `main`.
+* So it already is a version-bump PR and then the release, with no bypass. It is what the owner chose for
+  item 08 on 2026-12-06, option (c). Its secret, `PIN_BUMP_TOKEN`, is shared with `bump-pins.yml` and set.
+* **The image build on a release:** `ci.yml` triggers on `push` of tags `v*`, and its `publish` job runs for
+  `refs/tags/v*` after the Docker build job. It has no `release` trigger, so the tag is what fires it. The
+  tag has to be pushed by a user's token, not the job's `GITHUB_TOKEN`. This is read from the triggers:
+  no tag has ever been pushed.
+* **Not determined:** whether `PIN_BUMP_TOKEN` carries the write scopes. Only a real release or a real pin
+  bump exercises them. If it does not, opening the PR fails and nothing reaches `main`.
+
+**Question for the owner:** the 2026-12-23 answer says to retire `release.yml`; the 2026-12-06 answer built
+the present one, and the later question did not mention it.
+
+* **(a) Recommended: keep it** and close this item. It meets the intent of both answers, and it is tested.
+* **(b) Retire it anyway**, for one recipe across repositories: delete `release.yml`, `scripts/release.py`
+  and `tests/test_release.py`, drop the workflow from the expected files in
+  `tests/test_ci_pins.py`, and document the hand recipe: a `VERSION`-only PR, a merge pinned to its green head,
+  then `gh release create vX.Y.Z --target <merge sha> --title vX.Y.Z --generate-notes`. That command creates
+  the tag as the user who runs it, which is the push `ci.yml` publishes on.
+
+Until this is answered, a release is item 08's flow. Do not run the hand recipe beside it: merging a
+`VERSION` change to `main` already starts the `tag` job.
