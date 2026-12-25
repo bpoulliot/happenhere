@@ -68,7 +68,7 @@ item that is not READY.
 | 35 | 2 | Docs-only PRs skip CI's heavy steps (every required check still reports); a duplicate-roadmap-number check | **DONE** |
 | 36 | 2 | CI red on every PR: an unpinned `opentelemetry-api` warns on import, a test sorts day-of-month strings, a cached apt layer never takes security updates | **DONE** |
 | 37 | 2 | Pin CI's tools and the image (`uv.lock` + `--frozen`, actions by commit, images by digest, tool binaries by release + sha256); a scheduled "bump pins" PR that merges itself on green | **DONE** |
-| 38 | 2 | Retire `release.yml` for a hand-made version-bump PR and release (filed on a defect item 08 already fixed) | **NEEDS DECISION** (keep item 08's workflow, recommended, or retire it) |
+| 38 | 2 | Retire `release.yml` for a hand-made version-bump PR and release (filed on a defect item 08 already fixed) | **DONE** (not retired: item 08's workflow is kept) |
 
 ### 01 — Green CI and safety fixes — DONE
 
@@ -1946,7 +1946,11 @@ Checks read. The job's own `GITHUB_TOKEN` cannot start CI on the PR it opens or 
 so without the secret a due bump prints its plan and the daily run is red. The `main` ruleset has no
 bypass list and requires the four checks; the token's user must be allowed to merge once they are green.
 
-### 38 — Retire `release.yml` for a hand-made release recipe — NEEDS DECISION
+### 38 — Retire `release.yml` for a hand-made release recipe — DONE (not retired)
+
+**Decided (operator, 2026-12-24, interactive): (a), keep item 08's `release.yml`.** This supersedes the
+2026-12-23 answer below, which was asked about another repository's defect. Closed with no code change:
+a release is item 08's flow. The rest of this section is the record of how the question arose.
 
 **Filed 2026-12-24** from a note elsewhere that this repository's `release.yml` commits the `VERSION`
 bump and pushes it straight to `main`, which the ruleset (no bypass actors) refuses.
@@ -1971,8 +1975,8 @@ another repository with that defect, with this one named as having the same prob
 * **Not determined:** whether `PIN_BUMP_TOKEN` carries the write scopes. Only a real release or a real pin
   bump exercises them. If it does not, opening the PR fails and nothing reaches `main`.
 
-**Question for the owner:** the 2026-12-23 answer says to retire `release.yml`; the 2026-12-06 answer built
-the present one, and the later question did not mention it.
+**Question for the owner (answered 2026-12-24: (a)):** the 2026-12-23 answer says to retire
+`release.yml`; the 2026-12-06 answer built the present one, and the later question did not mention it.
 
 * **(a) Recommended: keep it** and close this item. It meets the intent of both answers, and it is tested.
 * **(b) Retire it anyway**, for one recipe across repositories: delete `release.yml`, `scripts/release.py`
@@ -1981,5 +1985,5 @@ the present one, and the later question did not mention it.
   then `gh release create vX.Y.Z --target <merge sha> --title vX.Y.Z --generate-notes`. That command creates
   the tag as the user who runs it, which is the push `ci.yml` publishes on.
 
-Until this is answered, a release is item 08's flow. Do not run the hand recipe beside it: merging a
-`VERSION` change to `main` already starts the `tag` job.
+Do not run the hand recipe beside item 08's flow: merging a `VERSION` change to `main` already starts
+the `tag` job.
