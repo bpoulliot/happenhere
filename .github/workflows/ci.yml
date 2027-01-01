@@ -24,8 +24,8 @@ on:
 # release setup-python resolves, and the runner label (ubuntu-26.04), a hand bump.
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository }}
-  UV_VERSION: "0.13.13"
-  UV_INSTALLER_SHA256: "6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d"
+  UV_VERSION: "0.14.0"
+  UV_INSTALLER_SHA256: "1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3"
   UV_LINK_MODE: copy
   UV_PYTHON_DOWNLOADS: never
 
@@ -133,8 +133,8 @@ jobs:
       # (scripts/bump_pins.py reads both from the release), scanning the whole history.
       - name: Secret scan (gitleaks)
         env:
-          GITLEAKS_RELEASE: "8.24.3"
-          GITLEAKS_TARBALL_SHA256: "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c"
+          GITLEAKS_RELEASE: "8.30.1"
+          GITLEAKS_TARBALL_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_RELEASE}/gitleaks_${GITLEAKS_RELEASE}_linux_x64.tar.gz"
@@ -199,15 +199,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs_only != 'true'
 
-      - uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
         if: needs.changes.outputs.docs_only != 'true'
         with:
           languages: python
 
-      - uses: github/codeql-action/autobuild@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+      - uses: github/codeql-action/autobuild@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
         if: needs.changes.outputs.docs_only != 'true'
 
-      - uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
         if: needs.changes.outputs.docs_only != 'true'
         with:
           category: "/language:python"
@@ -261,7 +261,7 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         if: needs.changes.outputs.docs_only != 'true'
         with:
-          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c  # moby/buildkit:buildx-stable-1
+          driver-opts: image=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c  # moby/buildkit:buildx-stable-1
 
       - name: Day stamp for the apt layer (item 36)
         id: day
@@ -284,8 +284,8 @@ jobs:
       - name: Scan for vulnerabilities (Trivy)
         if: needs.changes.outputs.docs_only != 'true'
         env:
-          TRIVY_RELEASE: "0.70.0"
-          TRIVY_TARBALL_SHA256: "8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9"
+          TRIVY_RELEASE: "0.77.0"
+          TRIVY_TARBALL_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy.tar.gz" \
             "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_RELEASE}/trivy_${TRIVY_RELEASE}_Linux-64bit.tar.gz"
@@ -314,7 +314,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
-          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c  # moby/buildkit:buildx-stable-1
+          driver-opts: image=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c  # moby/buildkit:buildx-stable-1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

@@ -3,7 +3,7 @@
 # tests/test_ci_pins.py holds them equal), and every Python package from uv.lock.
 # The apt layer below is NOT pinned on purpose (item 36): it must pick up Debian's fixes.
 # FROM python:3.12-slim
-FROM python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # apt-get upgrade: pull Debian security updates the base image may lag behind
 # (Trivy fails the build on fixed HIGH/CRITICAL CVEs in base-layer packages).
@@ -46,8 +46,8 @@ WORKDIR /app
 # dependencies (no dev/lint groups). UV_PROJECT_ENVIRONMENT=/usr/local is the image's own
 # python, where `pip install` put them; --inexact leaves the base image's pip alone. uv is
 # used here and deleted in the same layer.
-ARG UV_VERSION=0.13.13
-ARG UV_INSTALLER_SHA256=6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d
+ARG UV_VERSION=0.14.0
+ARG UV_INSTALLER_SHA256=1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3
 COPY pyproject.toml uv.lock scripts/install_uv.sh ./
 RUN UV_VERSION="${UV_VERSION}" UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256}" \
     sh ./install_uv.sh /tmp/uv \
